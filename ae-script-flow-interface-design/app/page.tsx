@@ -1,6 +1,7 @@
 import { SiteHeader } from '@/components/site-header'
 import { Hero } from '@/components/hero'
 import { ExpressionGenerator } from '@/components/expression-generator'
+import { FaqSection } from '@/components/faq-section'
 import { SiteFooter } from '@/components/site-footer'
 import { PricingProvider } from '@/components/pricing-provider'
 
@@ -20,6 +21,7 @@ export default function Page() {
         <main className="flex-1">
           <Hero />
           <ExpressionGenerator />
+          <FaqSection />
         </main>
         <SiteFooter />
       </PricingProvider>

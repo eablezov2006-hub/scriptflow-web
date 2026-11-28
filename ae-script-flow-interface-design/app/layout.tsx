@@ -6,10 +6,30 @@ import './globals.css'
 const geistSans = Geist({ subsets: ['latin'], variable: '--font-geist-sans' })
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' })
 
+const SITE_URL = 'https://scriptflow-web.vercel.app'
+const SITE_TITLE = 'After Effects Expressions Generator — AE ScriptFlow'
+const SITE_DESCRIPTION =
+  'Free AI After Effects Expressions Generator. Describe any animation in plain English to get clean expression code, automatic Slider Controls, and 1-click .jsx script export.'
+
 export const metadata: Metadata = {
-  title: 'AE ScriptFlow — AI Expression Generator for After Effects',
-  description:
-    'Generate Adobe After Effects expressions from plain text. Bounce, wiggle, loops, counters and more — ready to paste into your timeline.',
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  alternates: {
+    canonical: '/',
+  },
+  openGraph: {
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    url: SITE_URL,
+    siteName: 'AE ScriptFlow',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
   generator: 'v0.app',
   icons: {
     icon: [
