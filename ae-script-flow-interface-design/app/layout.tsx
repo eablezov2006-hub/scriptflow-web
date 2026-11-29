@@ -15,8 +15,20 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
+  keywords: [
+    'After Effects expressions generator',
+    'AI After Effects script',
+    'jsx script generator',
+    'After Effects slider controls',
+    'AE expressions AI',
+    'motion design tools',
+  ],
   alternates: {
     canonical: '/',
+  },
+  robots: {
+    index: true,
+    follow: true,
   },
   openGraph: {
     title: SITE_TITLE,
@@ -30,7 +42,6 @@ export const metadata: Metadata = {
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
   },
-  generator: 'v0.app',
   icons: {
     icon: [
       { url: '/icon-light-32x32.png', media: '(prefers-color-scheme: light)' },
@@ -49,6 +60,21 @@ export const viewport: Viewport = {
   themeColor: '#0d0b14',
 }
 
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'AE ScriptFlow',
+  url: SITE_URL,
+  applicationCategory: 'MultimediaApplication',
+  operatingSystem: 'Web, Windows, macOS',
+  description: SITE_DESCRIPTION,
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+}
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -57,6 +83,10 @@ export default function RootLayout({
   return (
     <html lang="en" className={`dark ${geistSans.variable} ${geistMono.variable}`}>
       <body className="antialiased">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
         {children}
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
