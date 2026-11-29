@@ -5,6 +5,8 @@ import { FaqSection } from '@/components/faq-section'
 import { SiteFooter } from '@/components/site-footer'
 import { PricingProvider } from '@/components/pricing-provider'
 
+<Link href="/expressions">Expressions Library</Link>
+
 export default function Page() {
   return (
     <div className="relative flex min-h-dvh flex-col overflow-x-hidden">
