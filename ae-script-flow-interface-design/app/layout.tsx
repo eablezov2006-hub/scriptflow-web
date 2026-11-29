@@ -7,21 +7,23 @@ const geistSans = Geist({ subsets: ['latin'], variable: '--font-geist-sans' })
 const geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' })
 
 const SITE_URL = 'https://scriptflow-web.vercel.app'
-const SITE_TITLE = 'After Effects Expressions Generator — AE ScriptFlow'
+const SITE_TITLE = 'AE ScriptFlow — After Effects ScriptFlow & AI Expressions Generator'
 const SITE_DESCRIPTION =
-  'Free AI After Effects Expressions Generator. Describe any animation in plain English to get clean expression code, automatic Slider Controls, and 1-click .jsx script export.'
+  'AE ScriptFlow (After Effects ScriptFlow) is a free AI After Effects expressions and .jsx script generator. Describe any animation in plain English to get clean expression code and automatic Slider Controls.'
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
   keywords: [
+    'AE ScriptFlow',
+    'After Effects ScriptFlow',
+    'ScriptFlow After Effects',
     'After Effects expressions generator',
     'AI After Effects script',
     'jsx script generator',
     'After Effects slider controls',
     'AE expressions AI',
-    'motion design tools',
   ],
   alternates: {
     canonical: '/',
@@ -64,6 +66,7 @@ const jsonLd = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
   name: 'AE ScriptFlow',
+  alternateName: ['After Effects ScriptFlow', 'ScriptFlow'],
   url: SITE_URL,
   applicationCategory: 'MultimediaApplication',
   operatingSystem: 'Web, Windows, macOS',
