@@ -1,9 +1,9 @@
 'use client'
 
-import { useState } from 'react'
-import { Check, Crown, Infinity as InfinityIcon, Zap } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { useState, type FormEvent } from 'react'
+import { Check, Crown, Infinity as InfinityIcon, KeyRound, Loader2, Zap } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { useFreeGenerations } from '@/hooks/use-free-generations'
 import { cn } from '@/lib/utils'
 
 type Tier = {
@@ -16,7 +16,7 @@ type Tier = {
   icon: typeof Zap
   highlight?: boolean
   href: string
- }
+}
 
 const TIERS: Tier[] = [
   {
@@ -46,15 +46,42 @@ export function PricingModal({
   onOpenChange: (open: boolean) => void
   reason: 'limit' | 'upgrade'
 }) {
-  const [pendingTier, setPendingTier] = useState<string | null>(null)
+  const { redeemCode } = useFreeGenerations()
+  const [code, setCode] = useState('')
+  const [isRedeeming, setIsRedeeming] = useState(false)
+  const [redeemFeedback, setRedeemFeedback] = useState<{ type: 'error' | 'success'; text: string } | null>(null)
 
-  function selectTier(id: string) {
-    setPendingTier(id)
-    setTimeout(() => setPendingTier(null), 2200)
+  async function handleRedeemSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!code.trim() || isRedeeming) return
+
+    setIsRedeeming(true)
+    setRedeemFeedback(null)
+    try {
+      const result = await redeemCode(code)
+      if (result.ok) {
+        setRedeemFeedback({ type: 'success', text: result.message })
+        setCode('')
+        setTimeout(() => {
+          onOpenChange(false)
+          setRedeemFeedback(null)
+        }, 900)
+      } else {
+        setRedeemFeedback({ type: 'error', text: result.message })
+      }
+    } finally {
+      setIsRedeeming(false)
+    }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setRedeemFeedback(null)
+        onOpenChange(next)
+      }}
+    >
       <DialogContent className="max-h-[calc(100dvh-2rem)] gap-0 overflow-y-auto border border-border bg-card p-0 ring-0 shadow-2xl shadow-black/60 duration-200 sm:max-w-2xl">
         <div
           aria-hidden="true"
@@ -65,7 +92,7 @@ export function PricingModal({
             <Crown className="size-5" aria-hidden="true" />
           </span>
           <DialogTitle className="text-2xl font-semibold tracking-tight text-balance">
-            {reason === 'limit' ? "You've used all free generations" : 'Upgrade to ScriptFlow Pro'}
+            {reason === 'limit' ? "You've used all 5 free generations" : 'Upgrade to ScriptFlow Pro'}
           </DialogTitle>
           <DialogDescription className="max-w-md text-pretty text-muted-foreground">
             {reason === 'limit'
@@ -77,7 +104,6 @@ export function PricingModal({
         <div className="relative grid gap-4 px-6 pb-6 sm:grid-cols-2 sm:px-8 sm:pb-8">
           {TIERS.map((tier) => {
             const Icon = tier.icon
-            const pending = pendingTier === tier.id
             return (
               <div
                 key={tier.id}
@@ -111,24 +137,25 @@ export function PricingModal({
                     </li>
                   ))}
                 </ul>
-          <a
-            href={tier.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn(
-              'inline-flex items-center justify-center gap-2 mt-6 h-11 w-full rounded-xl font-semibold',
-              tier.highlight
-                ? 'bg-gradient-to-r from-primary to-cyan text-primary-foreground hover:opacity-90'
-                : 'bg-secondary text-foreground hover:bg-secondary/70'
-            )}
-          >
-            {tier.highlight && <Crown aria-hidden="true" />}
-            {tier.id === 'monthly' ? 'Get Monthly Access' : 'Get Lifetime Access'}
-          </a>
-        </div>
-      )
-    })}
-  {/* Правая карточка: активация ключа */}
+                <a
+                  href={tier.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(
+                    'inline-flex items-center justify-center gap-2 mt-6 h-11 w-full rounded-xl font-semibold',
+                    tier.highlight
+                      ? 'bg-gradient-to-r from-primary to-cyan text-primary-foreground hover:opacity-90'
+                      : 'bg-secondary text-foreground hover:bg-secondary/70',
+                  )}
+                >
+                  {tier.highlight && <Crown aria-hidden="true" className="size-4" />}
+                  {tier.id === 'monthly' ? 'Get Monthly Access' : 'Get Lifetime Access'}
+                </a>
+              </div>
+            )
+          })}
+
+          {/* Правая карточка: активация ключа (server-verified) */}
           <div className="relative flex flex-col justify-between rounded-2xl border border-cyan-500/40 bg-gradient-to-b from-cyan-950/20 via-background/60 to-background/80 p-5 shadow-[0_0_25px_rgba(6,182,212,0.15)]">
             <div>
               <div className="flex items-center gap-2 text-xs font-semibold text-cyan-300">
@@ -142,24 +169,44 @@ export function PricingModal({
               </p>
             </div>
 
-            <div className="mt-6">
+            <form onSubmit={handleRedeemSubmit} className="mt-5 flex flex-col gap-2.5">
+              <input
+                type="text"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="Enter access code"
+                aria-label="Lifetime access code"
+                autoComplete="off"
+                className="h-10 w-full rounded-xl border border-cyan-400/30 bg-background/70 px-3.5 font-mono text-sm uppercase tracking-wider text-foreground outline-none transition-colors placeholder:normal-case placeholder:tracking-normal placeholder:text-muted-foreground/60 focus-visible:border-cyan-400/70 focus-visible:ring-3 focus-visible:ring-cyan-500/20"
+              />
+
+              {redeemFeedback && (
+                <p
+                  role={redeemFeedback.type === 'error' ? 'alert' : 'status'}
+                  className={cn(
+                    'rounded-lg px-2.5 py-1.5 text-xs',
+                    redeemFeedback.type === 'error'
+                      ? 'border border-destructive/30 bg-destructive/10 text-destructive'
+                      : 'border border-cyan/30 bg-cyan/10 text-cyan',
+                  )}
+                >
+                  {redeemFeedback.text}
+                </p>
+              )}
+
               <button
-                type="button"
-                onClick={() => {
-                  const code = window.prompt('Enter your lifetime access code:')
-                  if (code && code.trim().toUpperCase() === 'FLOW2026') {
-                    window.localStorage.setItem('ae-scriptflow:pro-unlocked', 'true')
-                    alert('🎉 Lifetime Pass activated! Unlimited generations unlocked.')
-                    window.location.reload()
-                  } else if (code) {
-                    alert('Invalid code. Please check your purchase receipt.')
-                  }
-                }}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-cyan-400/50 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 font-semibold text-sm transition-all hover:shadow-[0_0_20px_rgba(6,182,212,0.35)] hover:scale-[1.02] cursor-pointer"
+                type="submit"
+                disabled={!code.trim() || isRedeeming}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-cyan-400/50 bg-cyan-500/10 hover:bg-cyan-500/20 disabled:opacity-50 disabled:cursor-not-allowed text-cyan-300 font-semibold text-sm transition-all hover:shadow-[0_0_20px_rgba(6,182,212,0.35)] cursor-pointer"
               >
-                🔑 Redeem Access Code
+                {isRedeeming ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <KeyRound className="size-4" aria-hidden="true" />
+                )}
+                {isRedeeming ? 'Verifying...' : 'Redeem Access Code'}
               </button>
-            </div>
+            </form>
           </div>
         </div>
 
@@ -167,7 +214,7 @@ export function PricingModal({
         <div className="border-t border-border px-6 py-3 text-center text-xs text-muted-foreground">
           <p>Secure checkout · One-time payment · Lifetime access</p>
         </div>
-    </DialogContent>
-  </Dialog>
+      </DialogContent>
+    </Dialog>
   )
 }

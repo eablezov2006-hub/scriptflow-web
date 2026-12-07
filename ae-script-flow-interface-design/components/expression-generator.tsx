@@ -1,46 +1,104 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Lock, Loader2, MousePointerClick, Sparkles, Target, Timer } from 'lucide-react'
+import { AlertCircle, Lock, Loader2, MousePointerClick, Sparkles, Target, Timer } from 'lucide-react'
 import { useFreeGenerations } from '@/hooks/use-free-generations'
 import { usePricing } from '@/components/pricing-provider'
 import { Button } from '@/components/ui/button'
 import { CodeBlock } from '@/components/code-block'
 import { PRESETS, SAMPLE_EXPRESSION, type Expression } from '@/lib/presets'
-import { generateMockExpression } from '@/lib/mock-generator'
 import { buildAfterEffectsJsx } from '@/lib/jsx-builder'
+import type { UsageStatus } from '@/lib/usage-types'
 import { cn } from '@/lib/utils'
 
 const MAX_LENGTH = 1000
+
+type GenerateApiResponse = {
+  expression?: Expression
+  usage?: UsageStatus
+  error?: string
+  code?: string
+}
 
 export function ExpressionGenerator() {
   const [prompt, setPrompt] = useState('')
   const [result, setResult] = useState<Expression>(SAMPLE_EXPRESSION)
   const [isSample, setIsSample] = useState(true)
   const [isLoading, setIsLoading] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [activePreset, setActivePreset] = useState<string | null>(null)
   const [isMac, setIsMac] = useState(false)
-  const { remaining, limit, consume, isPro } = useFreeGenerations()
+
+  const {
+    tier,
+    remaining,
+    displayLimit,
+    isPro,
+    limitState,
+    applyUsage,
+    openAuthModal,
+  } = useFreeGenerations()
   const { openPricing } = usePricing()
-  const limitReached = remaining <= 0
+
+  const guestLimitReached = !isPro && limitState === 'guest_limit_reached'
+  const freeLimitReached = !isPro && limitState === 'free_limit_reached'
+  const anyLimitReached = guestLimitReached || freeLimitReached
 
   useEffect(() => {
     setIsMac(navigator.platform.toUpperCase().includes('MAC'))
   }, [])
 
   async function generate() {
-    if (limitReached) {
+    setErrorMessage(null)
+
+    if (guestLimitReached) {
+      openAuthModal('guest_limit')
+      return
+    }
+
+    if (freeLimitReached) {
       openPricing('limit')
       return
     }
+
     if (prompt.trim().length < 3 || isLoading) return
-    const left = consume()
+
     setIsLoading(true)
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-    setResult(generateMockExpression(prompt))
-    setIsSample(false)
-    setIsLoading(false)
-    if (left <= 0) openPricing('limit')
+    try {
+      const response = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt }),
+      })
+
+      const data = (await response.json()) as GenerateApiResponse
+
+      if (data.usage) {
+        applyUsage(data.usage)
+      }
+
+      if (!response.ok) {
+        if (data.code === 'GUEST_LIMIT_REACHED') {
+          openAuthModal('guest_limit')
+          return
+        }
+        if (data.code === 'FREE_LIMIT_REACHED') {
+          openPricing('limit')
+          return
+        }
+        setErrorMessage(data.error || 'Unable to generate expression right now. Please try again.')
+        return
+      }
+
+      if (data.expression) {
+        setResult(data.expression)
+        setIsSample(false)
+      }
+    } catch {
+      setErrorMessage('Network error while generating your expression. Please try again.')
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   function handleDownloadJsx() {
@@ -57,6 +115,12 @@ export function ExpressionGenerator() {
     URL.revokeObjectURL(url)
   }
 
+  const counterText = isPro
+    ? 'Unlimited'
+    : tier === 'guest'
+      ? `${remaining}/${displayLimit} free guest tries left`
+      : `${remaining}/${displayLimit} free tries left`
+
   return (
     <section
       aria-label="Expression generator"
@@ -65,7 +129,7 @@ export function ExpressionGenerator() {
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          generate()
+          void generate()
         }}
         className="flex flex-col rounded-2xl border border-border bg-card p-5 shadow-2xl shadow-black/40 sm:p-6"
       >
@@ -85,12 +149,13 @@ export function ExpressionGenerator() {
           onChange={(e) => {
             setPrompt(e.target.value)
             setActivePreset(null)
+            if (errorMessage) setErrorMessage(null)
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return
               e.preventDefault()
-              generate()
+              void generate()
             }
           }}
           placeholder="e.g., Make the layer bounce when it appears with decay..."
@@ -111,6 +176,7 @@ export function ExpressionGenerator() {
                   onClick={() => {
                     setPrompt(preset.prompt)
                     setActivePreset(preset.label)
+                    if (errorMessage) setErrorMessage(null)
                   }}
                   className={cn(
                     'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/40',
@@ -127,21 +193,29 @@ export function ExpressionGenerator() {
         </div>
 
         <div className="mt-6 flex items-center justify-between gap-3 rounded-xl border border-border bg-background/50 px-3.5 py-2.5">
-          <div className="flex items-center gap-2.5 text-xs">
-            <span className="text-muted-foreground">Free generations remaining:</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <span
               className={cn(
-                'rounded-full px-2 py-0.5 font-mono font-semibold',
-                limitReached ? 'bg-destructive/15 text-destructive' : 'bg-cyan/10 text-cyan',
+                'rounded-full px-2.5 py-0.5 font-mono font-semibold',
+                anyLimitReached ? 'bg-destructive/15 text-destructive' : 'bg-cyan/10 text-cyan',
               )}
               aria-live="polite"
             >
-              {isPro ? 'Unlimited' : `${remaining}/${limit}`}
+              {counterText}
             </span>
+            {guestLimitReached && (
+              <button
+                type="button"
+                onClick={() => openAuthModal('guest_limit')}
+                className="font-medium text-primary underline decoration-primary/50 underline-offset-4 hover:text-cyan"
+              >
+                Sign in for +3 free
+              </button>
+            )}
           </div>
           {!isPro && (
-            <div className="flex gap-1" aria-hidden="true">
-              {Array.from({ length: limit }).map((_, i) => (
+            <div className="flex shrink-0 gap-1" aria-hidden="true">
+              {Array.from({ length: displayLimit }).map((_, i) => (
                 <span
                   key={i}
                   className={cn(
@@ -154,7 +228,17 @@ export function ExpressionGenerator() {
           )}
         </div>
 
-        {limitReached && !isLoading ? (
+        {errorMessage && (
+          <div
+            role="alert"
+            className="mt-3 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+          >
+            <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
+        {freeLimitReached && !isLoading ? (
           <div className="mt-3 flex flex-col gap-2">
             <Button
               type="button"
@@ -175,7 +259,7 @@ export function ExpressionGenerator() {
         ) : (
           <Button
             type="submit"
-            disabled={prompt.trim().length < 3 || isLoading}
+            disabled={!guestLimitReached && (prompt.trim().length < 3 || isLoading)}
             className="mt-3 h-12 w-full rounded-xl bg-gradient-to-r from-primary via-[oklch(0.6_0.2_260)] to-cyan text-[15px] font-semibold text-primary-foreground shadow-[0_8px_32px_-8px] shadow-primary/70 transition-opacity hover:opacity-90"
           >
             {isLoading ? (
