@@ -31,7 +31,6 @@ const TIERS: Tier[] = [
       'Lifetime unlimited access',
       '1-click .jsx scripts with Slider Controls',
       'Free future updates',
-      'Early access to the native AE plugin (.zxp)',
     ],
     href: 'https://ernesstudio.gumroad.com/l/xbydw',
   },
