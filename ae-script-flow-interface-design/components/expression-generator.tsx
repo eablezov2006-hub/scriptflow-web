@@ -29,20 +29,10 @@ export function ExpressionGenerator() {
   const [activePreset, setActivePreset] = useState<string | null>(null)
   const [isMac, setIsMac] = useState(false)
 
-  const {
-    tier,
-    remaining,
-    displayLimit,
-    isPro,
-    limitState,
-    applyUsage,
-    openAuthModal,
-  } = useFreeGenerations()
+  const { remaining, limit, isPro, limitState, applyUsage } = useFreeGenerations()
   const { openPricing } = usePricing()
 
-  const guestLimitReached = !isPro && limitState === 'guest_limit_reached'
-  const freeLimitReached = !isPro && limitState === 'free_limit_reached'
-  const anyLimitReached = guestLimitReached || freeLimitReached
+  const limitReached = !isPro && (limitState === 'free_limit_reached' || remaining <= 0)
 
   useEffect(() => {
     setIsMac(navigator.platform.toUpperCase().includes('MAC'))
@@ -51,12 +41,7 @@ export function ExpressionGenerator() {
   async function generate() {
     setErrorMessage(null)
 
-    if (guestLimitReached) {
-      openAuthModal('guest_limit')
-      return
-    }
-
-    if (freeLimitReached) {
+    if (limitReached) {
       openPricing('limit')
       return
     }
@@ -78,11 +63,7 @@ export function ExpressionGenerator() {
       }
 
       if (!response.ok) {
-        if (data.code === 'GUEST_LIMIT_REACHED') {
-          openAuthModal('guest_limit')
-          return
-        }
-        if (data.code === 'FREE_LIMIT_REACHED') {
+        if (data.code === 'FREE_LIMIT_REACHED' || data.code === 'GUEST_LIMIT_REACHED') {
           openPricing('limit')
           return
         }
@@ -115,11 +96,7 @@ export function ExpressionGenerator() {
     URL.revokeObjectURL(url)
   }
 
-  const counterText = isPro
-    ? 'Unlimited'
-    : tier === 'guest'
-      ? `${remaining}/${displayLimit} free guest tries left`
-      : `${remaining}/${displayLimit} free tries left`
+  const counterText = isPro ? 'Unlimited' : `${remaining}/${limit} free tries left`
 
   return (
     <section
@@ -197,25 +174,16 @@ export function ExpressionGenerator() {
             <span
               className={cn(
                 'rounded-full px-2.5 py-0.5 font-mono font-semibold',
-                anyLimitReached ? 'bg-destructive/15 text-destructive' : 'bg-cyan/10 text-cyan',
+                limitReached ? 'bg-destructive/15 text-destructive' : 'bg-cyan/10 text-cyan',
               )}
               aria-live="polite"
             >
               {counterText}
             </span>
-            {guestLimitReached && (
-              <button
-                type="button"
-                onClick={() => openAuthModal('guest_limit')}
-                className="font-medium text-primary underline decoration-primary/50 underline-offset-4 hover:text-cyan"
-              >
-                Sign in for +3 free
-              </button>
-            )}
           </div>
           {!isPro && (
             <div className="flex shrink-0 gap-1" aria-hidden="true">
-              {Array.from({ length: displayLimit }).map((_, i) => (
+              {Array.from({ length: limit }).map((_, i) => (
                 <span
                   key={i}
                   className={cn(
@@ -238,7 +206,7 @@ export function ExpressionGenerator() {
           </div>
         )}
 
-        {freeLimitReached && !isLoading ? (
+        {limitReached && !isLoading ? (
           <div className="mt-3 flex flex-col gap-2">
             <Button
               type="button"
@@ -259,7 +227,7 @@ export function ExpressionGenerator() {
         ) : (
           <Button
             type="submit"
-            disabled={!guestLimitReached && (prompt.trim().length < 3 || isLoading)}
+            disabled={prompt.trim().length < 3 || isLoading}
             className="mt-3 h-12 w-full rounded-xl bg-gradient-to-r from-primary via-[oklch(0.6_0.2_260)] to-cyan text-[15px] font-semibold text-primary-foreground shadow-[0_8px_32px_-8px] shadow-primary/70 transition-opacity hover:opacity-90"
           >
             {isLoading ? (

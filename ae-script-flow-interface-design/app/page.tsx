@@ -4,7 +4,7 @@ import { ExpressionGenerator } from '@/components/expression-generator'
 import { FaqSection } from '@/components/faq-section'
 import { SiteFooter } from '@/components/site-footer'
 import { PricingProvider } from '@/components/pricing-provider'
-import { UsageAuthProvider } from '@/components/usage-auth-provider'
+import { UsageProvider } from '@/components/usage-provider'
 import Link from 'next/link'
 
 export default function Page() {
@@ -18,7 +18,7 @@ export default function Page() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[560px] bg-[linear-gradient(to_right,oklch(1_0_0/0.03)_1px,transparent_1px),linear-gradient(to_bottom,oklch(1_0_0/0.03)_1px,transparent_1px)] bg-[size:48px_48px] [mask-image:radial-gradient(ellipse_80%_70%_at_50%_0%,black,transparent)]"
       />
-      <UsageAuthProvider>
+      <UsageProvider>
         <PricingProvider>
           <SiteHeader />
           <main className="flex-1">
@@ -36,7 +36,7 @@ export default function Page() {
           </main>
           <SiteFooter />
         </PricingProvider>
-      </UsageAuthProvider>
+      </UsageProvider>
     </div>
   )
 }

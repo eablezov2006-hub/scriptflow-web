@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { createSupabaseServerClient } from '@/lib/supabase/server'
 import {
   PRO_COOKIE_NAME,
   buildGuestFingerprint,
@@ -8,7 +7,7 @@ import {
   createProCookieToken,
   verifyProAccessCode,
 } from '@/lib/security'
-import { checkRateLimit, getUsageStatus, setProStatusForUser } from '@/lib/daily-limit'
+import { checkRateLimit, getUsageStatus } from '@/lib/daily-limit'
 
 export const dynamic = 'force-dynamic'
 
@@ -56,35 +55,9 @@ export async function POST(request: Request) {
       )
     }
 
-    const supabase = await createSupabaseServerClient()
-    let userId: string | null = null
-    let email: string | null = null
-
-    if (supabase) {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (user) {
-        userId = user.id
-        email = user.email ?? null
-      }
-    }
-
     const fingerprintHash = buildGuestFingerprint(request)
 
-    if (userId) {
-      await setProStatusForUser({
-        userId,
-        email,
-        isPro: true,
-        source: 'gumroad_code',
-        fingerprintHash,
-      })
-    }
-
     const usage = await getUsageStatus({
-      userId,
-      email,
       fingerprintHash,
       hasValidProCookie: true,
     })

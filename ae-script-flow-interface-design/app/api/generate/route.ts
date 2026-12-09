@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { buildGuestFingerprint, buildIpHash, hasVerifiedProCookie } from '@/lib/security'
 import { checkRateLimit, consumeGeneration } from '@/lib/daily-limit'
 import { generateMockExpression } from '@/lib/mock-generator'
@@ -57,28 +56,11 @@ export async function POST(request: Request) {
       )
     }
 
-    // 3. Resolve authenticated user (server-verified via Supabase) & Pro cookie
-    const supabase = await createSupabaseServerClient()
-    let userId: string | null = null
-    let email: string | null = null
-
-    if (supabase) {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser()
-      if (user) {
-        userId = user.id
-        email = user.email ?? null
-      }
-    }
-
+    // 3. Enforce 5-generation anti-incognito free limit + daily global cap (Pro cookie bypasses both)
     const fingerprintHash = buildGuestFingerprint(request)
     const hasValidProCookie = await hasVerifiedProCookie()
 
-    // 4. Enforce 2-step free tier limit + daily global cap atomically on the server
     const quota = await consumeGeneration({
-      userId,
-      email,
       fingerprintHash,
       hasValidProCookie,
     })
@@ -99,7 +81,7 @@ export async function POST(request: Request) {
       )
     }
 
-    // 5. Generate expression on the server
+    // 4. Generate expression on the server
     const expression = generateMockExpression(parsed.data.prompt)
 
     return NextResponse.json(

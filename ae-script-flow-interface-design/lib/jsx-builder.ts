@@ -25,7 +25,7 @@ export function buildAfterEffectsJsx(expr: Expression): string {
         'SF - ' +
         varName
           .replace(/([A-Z])/g, ' $1')
-          .replace(/^./, (s) => s.toUpperCase())
+          .replace(/^./, (s: string) => s.toUpperCase())
           .trim()
 
       sliderDefs.push({ varName, sliderName, defaultValue: val })
