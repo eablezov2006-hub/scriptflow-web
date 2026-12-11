@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   createSupabaseAdminClient,
   isSupabaseAdminConfigured,
@@ -11,14 +12,16 @@ export { FREE_GENERATION_LIMIT }
 export type { UsageStatus }
 
 export function getDailyGlobalCap(): number {
-  const raw = Number(process.env.DAILY_FREE_GENERATION_CAP ?? '300')
-  if (!Number.isFinite(raw) || raw < 0) return 300
+  // Temporarily raised default from 300 to 10000 while free-tier limits are relaxed
+  const raw = Number(process.env.DAILY_FREE_GENERATION_CAP ?? '10000')
+  if (!Number.isFinite(raw) || raw < 0) return 10000
   return Math.floor(raw)
 }
 
 export function getRateLimitPerMinute(): number {
-  const raw = Number(process.env.RATE_LIMIT_PER_MINUTE ?? '5')
-  if (!Number.isFinite(raw) || raw <= 0) return 5
+  // Temporarily raised default from 5 to 60 while free-tier limits are relaxed
+  const raw = Number(process.env.RATE_LIMIT_PER_MINUTE ?? '60')
+  if (!Number.isFinite(raw) || raw <= 0) return 60
   return Math.floor(raw)
 }
 
@@ -40,8 +43,7 @@ export type ConsumeGenerationResult =
     }
 
 // ============================================================================
-// Local-development in-memory fallback (used ONLY when Supabase admin env vars
-// are not yet configured, so local testing works before DB setup).
+// Local-development / resilience in-memory fallback
 // ============================================================================
 type MemoryRateBucket = {
   count: number
@@ -57,7 +59,7 @@ type MemoryStore = {
 
 const globalForStore = globalThis as unknown as { __sfMemoryStore?: MemoryStore }
 
-function getMemoryStore(): MemoryStore {
+function getMemoryStore(warnIfFallback = false): MemoryStore {
   if (!globalForStore.__sfMemoryStore) {
     globalForStore.__sfMemoryStore = {
       usageByFingerprint: new Map(),
@@ -67,7 +69,7 @@ function getMemoryStore(): MemoryStore {
     }
   }
   const store = globalForStore.__sfMemoryStore
-  if (!store.warnedFallback) {
+  if (warnIfFallback && !store.warnedFallback) {
     store.warnedFallback = true
     console.warn(
       '[AE ScriptFlow] SUPABASE_SERVICE_ROLE_KEY is not set; using in-memory usage fallback. Configure Supabase env vars and run supabase/schema.sql for persistent production tracking.',
@@ -105,6 +107,91 @@ function buildUsageStatus(used: number, isPro: boolean): UsageStatus {
   }
 }
 
+async function consumeGenerationDirectTable(
+  admin: SupabaseClient,
+  fingerprintHash: string,
+  dailyCap: number,
+): Promise<ConsumeGenerationResult> {
+  const today = getTodayUtcDate()
+  const nowIso = new Date().toISOString()
+
+  const { data: guestRow, error: guestReadError } = await admin
+    .from('guest_usage')
+    .select('generations_used')
+    .eq('fingerprint_hash', fingerprintHash)
+    .maybeSingle()
+
+  if (guestReadError) {
+    console.error('[AE ScriptFlow] Direct guest_usage read failed:', guestReadError.message)
+    throw new Error('Failed reading usage state from database.')
+  }
+
+  const used = Number(guestRow?.generations_used ?? 0)
+  if (used >= FREE_GENERATION_LIMIT) {
+    return {
+      ok: false,
+      code: 'FREE_LIMIT_REACHED',
+      httpStatus: 403,
+      message: `You've used all ${FREE_GENERATION_LIMIT} free generations. Upgrade to Pro for unlimited access.`,
+      status: buildUsageStatus(used, false),
+    }
+  }
+
+  let dailyCount: number | null = null
+  if (dailyCap > 0) {
+    const { data: dailyRow, error: dailyReadError } = await admin
+      .from('daily_global_usage')
+      .select('free_generations_count')
+      .eq('usage_date', today)
+      .maybeSingle()
+
+    if (!dailyReadError) {
+      dailyCount = Number(dailyRow?.free_generations_count ?? 0)
+      if (dailyCount >= dailyCap) {
+        return {
+          ok: false,
+          code: 'DAILY_CAP_REACHED',
+          httpStatus: 503,
+          message:
+            'Daily free generation capacity has been reached. Please try again tomorrow or upgrade to Pro for unlimited access.',
+          status: buildUsageStatus(used, false),
+        }
+      }
+    }
+  }
+
+  const nextUsed = used + 1
+  const { error: upsertError } = await admin.from('guest_usage').upsert(
+    {
+      fingerprint_hash: fingerprintHash,
+      generations_used: nextUsed,
+      last_used_at: nowIso,
+    },
+    { onConflict: 'fingerprint_hash' },
+  )
+
+  if (upsertError) {
+    console.error('[AE ScriptFlow] Direct guest_usage upsert failed:', upsertError.message)
+    throw new Error('Failed updating usage state in database.')
+  }
+
+  if (dailyCount !== null) {
+    await admin.from('daily_global_usage').upsert(
+      {
+        usage_date: today,
+        free_generations_count: dailyCount + 1,
+        updated_at: nowIso,
+      },
+      { onConflict: 'usage_date' },
+    )
+  }
+
+  return {
+    ok: true,
+    status: buildUsageStatus(nextUsed, false),
+  }
+}
+
 export async function checkRateLimit(
   ipHash: string,
   scope: string = 'generate',
@@ -125,24 +212,27 @@ export async function checkRateLimit(
       p_window_seconds: windowSeconds,
     })
 
-    if (error) {
-      console.error('[AE ScriptFlow] sf_check_rate_limit failed:', error.message)
-      throw new Error(
-        'Database rate-limit RPC failed. Ensure supabase/schema.sql has been executed in Supabase.',
+    if (!error) {
+      const row = Array.isArray(data) ? data[0] : data
+      if (row && typeof row.allowed === 'boolean') {
+        return {
+          allowed: row.allowed,
+          currentCount: Number(row.current_count ?? 1),
+          limit,
+          retryAfterSeconds,
+        }
+      }
+    } else {
+      console.error(
+        '[AE ScriptFlow] sf_check_rate_limit RPC failed, using in-memory fallback:',
+        error.code,
+        error.message,
       )
-    }
-
-    const row = Array.isArray(data) ? data[0] : data
-    return {
-      allowed: Boolean(row?.allowed),
-      currentCount: Number(row?.current_count ?? 1),
-      limit,
-      retryAfterSeconds,
     }
   }
 
-  // In-memory fallback for local dev before Supabase env vars are configured
-  const store = getMemoryStore()
+  // In-memory fallback (local dev or if rate-limit RPC is unavailable)
+  const store = getMemoryStore(false)
   const now = Date.now()
   const existing = store.rateBuckets.get(bucketKey)
   let nextCount = 1
@@ -190,7 +280,7 @@ export async function getUsageStatus(params: {
   }
 
   // Local dev in-memory fallback
-  const store = getMemoryStore()
+  const store = getMemoryStore(true)
   const used = store.usageByFingerprint.get(params.fingerprintHash) ?? 0
   return buildUsageStatus(used, false)
 }
@@ -216,24 +306,34 @@ export async function consumeGeneration(params: {
       p_daily_cap: dailyCap,
     })
 
-    if (error) {
-      console.error('[AE ScriptFlow] sf_consume_guest_generation failed:', error.message)
-      throw new Error(
-        'Database generation RPC failed. Ensure supabase/schema.sql has been executed in Supabase.',
-      )
+    const row = Array.isArray(data) ? data[0] : data
+
+    if (error || !row || typeof row.status !== 'string') {
+      if (error) {
+        console.error(
+          '[AE ScriptFlow] sf_consume_guest_generation RPC failed, falling back to direct table update:',
+          error.code,
+          error.message,
+        )
+      }
+      return consumeGenerationDirectTable(admin, params.fingerprintHash, dailyCap)
     }
 
-    const row = Array.isArray(data) ? data[0] : data
-    const outcome = String(row?.status ?? 'free_limit_reached')
-    const used = Number(row?.guest_used ?? FREE_GENERATION_LIMIT)
+    const outcome = row.status
+    const used = Number(row.guest_used ?? 0)
     const status = buildUsageStatus(used, false)
 
     if (outcome === 'free_limit_reached' || outcome === 'guest_limit_reached') {
+      // Guard against an outdated RPC rejecting below FREE_GENERATION_LIMIT (1000)
+      if (used < FREE_GENERATION_LIMIT) {
+        return consumeGenerationDirectTable(admin, params.fingerprintHash, dailyCap)
+      }
+
       return {
         ok: false,
         code: 'FREE_LIMIT_REACHED',
         httpStatus: 403,
-        message: "You've used all 5 free generations. Upgrade to Pro for unlimited access.",
+        message: `You've used all ${FREE_GENERATION_LIMIT} free generations. Upgrade to Pro for unlimited access.`,
         status,
       }
     }
@@ -249,11 +349,15 @@ export async function consumeGeneration(params: {
       }
     }
 
-    return { ok: true, status }
+    if (outcome === 'ok') {
+      return { ok: true, status }
+    }
+
+    return consumeGenerationDirectTable(admin, params.fingerprintHash, dailyCap)
   }
 
   // Local dev in-memory fallback
-  const store = getMemoryStore()
+  const store = getMemoryStore(true)
   const today = getTodayUtcDate()
   const dailyCount = store.dailyUsage.get(today) ?? 0
   const used = store.usageByFingerprint.get(params.fingerprintHash) ?? 0
@@ -263,7 +367,7 @@ export async function consumeGeneration(params: {
       ok: false,
       code: 'FREE_LIMIT_REACHED',
       httpStatus: 403,
-      message: "You've used all 5 free generations. Upgrade to Pro for unlimited access.",
+      message: `You've used all ${FREE_GENERATION_LIMIT} free generations. Upgrade to Pro for unlimited access.`,
       status: buildUsageStatus(used, false),
     }
   }

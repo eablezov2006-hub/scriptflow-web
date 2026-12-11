@@ -1,4 +1,8 @@
-export const FREE_GENERATION_LIMIT = 5
+// Temporarily increased from 5 to 1000 to disable free-tier limits while keeping the logic intact.
+export const FREE_GENERATION_LIMIT = 1000
+
+// Temporarily hidden from the UI so the tries counter doesn't distract users.
+export const SHOW_USAGE_COUNTER = false
 
 export type UsageTier = 'free' | 'pro'
 

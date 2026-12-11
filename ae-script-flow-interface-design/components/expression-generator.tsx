@@ -1,14 +1,14 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { AlertCircle, Lock, Loader2, MousePointerClick, Sparkles, Target, Timer } from 'lucide-react'
+import { AlertCircle, Lock, Loader2, MousePointerClick, RotateCcw, Sparkles, Target, Timer } from 'lucide-react'
 import { useFreeGenerations } from '@/hooks/use-free-generations'
 import { usePricing } from '@/components/pricing-provider'
 import { Button } from '@/components/ui/button'
 import { CodeBlock } from '@/components/code-block'
 import { PRESETS, SAMPLE_EXPRESSION, type Expression } from '@/lib/presets'
 import { buildAfterEffectsJsx } from '@/lib/jsx-builder'
-import type { UsageStatus } from '@/lib/usage-types'
+import { SHOW_USAGE_COUNTER, type UsageStatus } from '@/lib/usage-types'
 import { cn } from '@/lib/utils'
 
 const MAX_LENGTH = 1000
@@ -53,30 +53,55 @@ export function ExpressionGenerator() {
       const response = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
         body: JSON.stringify({ prompt }),
       })
 
-      const data = (await response.json()) as GenerateApiResponse
+      const rawText = await response.text()
+      let data: GenerateApiResponse | null = null
+      try {
+        data = rawText ? (JSON.parse(rawText) as GenerateApiResponse) : null
+      } catch {
+        data = null
+      }
 
-      if (data.usage) {
+      if (data?.usage) {
         applyUsage(data.usage)
       }
 
       if (!response.ok) {
-        if (data.code === 'FREE_LIMIT_REACHED' || data.code === 'GUEST_LIMIT_REACHED') {
+        if (data?.code === 'FREE_LIMIT_REACHED' || data?.code === 'GUEST_LIMIT_REACHED') {
           openPricing('limit')
           return
         }
-        setErrorMessage(data.error || 'Unable to generate expression right now. Please try again.')
+        setErrorMessage(
+          data?.error ||
+            `Server returned an error (${response.status}). Unable to generate expression right now. Please try again.`,
+        )
         return
       }
 
-      if (data.expression) {
-        setResult(data.expression)
-        setIsSample(false)
+      const generated = data?.expression
+      if (
+        !generated ||
+        typeof generated.code !== 'string' ||
+        generated.code.trim().length === 0
+      ) {
+        setErrorMessage(
+          'Received an empty or invalid response from the generator API. Please try again.',
+        )
+        return
       }
+
+      setResult({
+        property: generated.property || 'Expression',
+        code: generated.code,
+        summary: generated.summary || '',
+      })
+      setIsSample(false)
+      setErrorMessage(null)
     } catch {
-      setErrorMessage('Network error while generating your expression. Please try again.')
+      setErrorMessage('Network error while generating your expression. Please check your connection and try again.')
     } finally {
       setIsLoading(false)
     }
@@ -169,37 +194,52 @@ export function ExpressionGenerator() {
           </div>
         </div>
 
-        <div className="mt-6 flex items-center justify-between gap-3 rounded-xl border border-border bg-background/50 px-3.5 py-2.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span
-              className={cn(
-                'rounded-full px-2.5 py-0.5 font-mono font-semibold',
-                limitReached ? 'bg-destructive/15 text-destructive' : 'bg-cyan/10 text-cyan',
-              )}
-              aria-live="polite"
-            >
-              {counterText}
-            </span>
-          </div>
-          {!isPro && (
-            <div className="flex shrink-0 gap-1" aria-hidden="true">
-              {Array.from({ length: limit }).map((_, i) => (
-                <span
-                  key={i}
-                  className={cn(
-                    'h-1.5 w-4 rounded-full transition-colors duration-500',
-                    i < remaining ? 'bg-gradient-to-r from-primary to-cyan' : 'bg-secondary',
-                  )}
-                />
-              ))}
+        {SHOW_USAGE_COUNTER && (
+          <div className="mt-6 flex items-center justify-between gap-3 rounded-xl border border-border bg-background/50 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span
+                className={cn(
+                  'rounded-full px-2.5 py-0.5 font-mono font-semibold',
+                  limitReached ? 'bg-destructive/15 text-destructive' : 'bg-cyan/10 text-cyan',
+                )}
+                aria-live="polite"
+              >
+                {counterText}
+              </span>
             </div>
-          )}
-        </div>
+            {!isPro &&
+              (limit <= 10 ? (
+                <div className="flex shrink-0 gap-1" aria-hidden="true">
+                  {Array.from({ length: limit }).map((_, i) => (
+                    <span
+                      key={i}
+                      className={cn(
+                        'h-1.5 w-4 rounded-full transition-colors duration-500',
+                        i < remaining ? 'bg-gradient-to-r from-primary to-cyan' : 'bg-secondary',
+                      )}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div
+                  className="h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-secondary"
+                  aria-hidden="true"
+                >
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-primary to-cyan transition-all duration-500"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, (remaining / Math.max(1, limit)) * 100))}%`,
+                    }}
+                  />
+                </div>
+              ))}
+          </div>
+        )}
 
         {errorMessage && (
           <div
             role="alert"
-            className="mt-3 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+            className="mt-4 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
           >
             <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span>{errorMessage}</span>
@@ -207,7 +247,7 @@ export function ExpressionGenerator() {
         )}
 
         {limitReached && !isLoading ? (
-          <div className="mt-3 flex flex-col gap-2">
+          <div className="mt-5 flex flex-col gap-2">
             <Button
               type="button"
               onClick={() => openPricing('limit')}
@@ -228,7 +268,10 @@ export function ExpressionGenerator() {
           <Button
             type="submit"
             disabled={prompt.trim().length < 3 || isLoading}
-            className="mt-3 h-12 w-full rounded-xl bg-gradient-to-r from-primary via-[oklch(0.6_0.2_260)] to-cyan text-[15px] font-semibold text-primary-foreground shadow-[0_8px_32px_-8px] shadow-primary/70 transition-opacity hover:opacity-90"
+            className={cn(
+              'h-12 w-full rounded-xl bg-gradient-to-r from-primary via-[oklch(0.6_0.2_260)] to-cyan text-[15px] font-semibold text-primary-foreground shadow-[0_8px_32px_-8px] shadow-primary/70 transition-opacity hover:opacity-90',
+              SHOW_USAGE_COUNTER ? 'mt-3' : 'mt-6',
+            )}
           >
             {isLoading ? (
               <Loader2 className="size-5 animate-spin" aria-hidden="true" />
@@ -249,56 +292,99 @@ export function ExpressionGenerator() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-medium">Output</h2>
           <div className="flex items-center gap-2">
-            {isSample && (
+            {isSample && !errorMessage && (
               <span className="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">
                 Sample
               </span>
             )}
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan/30 bg-cyan/10 px-2.5 py-1 text-xs font-medium text-cyan">
-              <Target className="size-3.5" aria-hidden="true" />
-              Property: {result.property}
-            </span>
+            {!errorMessage && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan/30 bg-cyan/10 px-2.5 py-1 text-xs font-medium text-cyan">
+                <Target className="size-3.5" aria-hidden="true" />
+                Property: {result.property}
+              </span>
+            )}
           </div>
         </div>
 
         <div aria-live="polite" aria-busy={isLoading} className="relative flex-1">
-          <CodeBlock
-            code={result.code}
-            disabled={isLoading}
-            onDownloadJsx={handleDownloadJsx}
-            className={cn('transition-opacity', isLoading && !result.code && 'opacity-40')}
-          />
-          {isLoading && !result.code && (
-            <div className="absolute inset-0 flex items-center justify-center">
-              <span className="inline-flex items-center gap-2 rounded-full border border-border bg-popover px-3 py-1.5 text-xs text-muted-foreground">
-                <Loader2 className="size-3.5 animate-spin text-primary" aria-hidden="true" />
-                Writing your expression
+          {errorMessage && isSample ? (
+            <div
+              role="alert"
+              className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-xl border border-destructive/30 bg-destructive/[0.06] p-6 text-center"
+            >
+              <span className="flex size-10 items-center justify-center rounded-xl bg-destructive/15 text-destructive">
+                <AlertCircle className="size-5" aria-hidden="true" />
               </span>
+              <div className="max-w-sm space-y-1">
+                <p className="text-sm font-medium text-foreground">Generation failed</p>
+                <p className="text-xs leading-relaxed text-muted-foreground">{errorMessage}</p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void generate()}
+                disabled={prompt.trim().length < 3 || isLoading}
+                className="mt-1 gap-1.5"
+              >
+                <RotateCcw className="size-3.5" aria-hidden="true" />
+                Try again
+              </Button>
             </div>
+          ) : (
+            <>
+              {errorMessage && (
+                <div
+                  role="alert"
+                  className="mb-3 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+                >
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
+              <CodeBlock
+                code={result.code}
+                disabled={isLoading}
+                onDownloadJsx={handleDownloadJsx}
+                className={cn('transition-opacity', isLoading && 'opacity-40')}
+              />
+              {isLoading && (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-border bg-popover px-3.5 py-1.5 text-xs text-muted-foreground shadow-lg">
+                    <Loader2 className="size-3.5 animate-spin text-primary" aria-hidden="true" />
+                    Writing your expression
+                  </span>
+                </div>
+              )}
+            </>
           )}
         </div>
 
-        <p className="mt-3 text-sm text-muted-foreground">{result.summary}</p>
+        {!(errorMessage && isSample) && (
+          <>
+            <p className="mt-3 text-sm text-muted-foreground">{result.summary}</p>
 
-        <div className="mt-4 flex gap-3 rounded-xl border border-primary/20 bg-primary/[0.07] p-4">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
-            <MousePointerClick className="size-4" aria-hidden="true" />
-          </span>
-          <div className="text-sm leading-relaxed">
-            <p className="font-medium">How to apply in After Effects</p>
-            <p className="mt-0.5 text-muted-foreground">
-              Select the <span className="text-foreground">{result.property}</span> property, then{' '}
-              <kbd className="rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-foreground">
-                Alt
-              </kbd>{' '}
-              +{' '}
-              <span className="inline-flex items-center gap-1 text-foreground">
-                Click the stopwatch <Timer className="size-3.5" aria-hidden="true" />
-              </span>{' '}
-              (Option + Click on Mac) and paste the code.
-            </p>
-          </div>
-        </div>
+            <div className="mt-4 flex gap-3 rounded-xl border border-primary/20 bg-primary/[0.07] p-4">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
+                <MousePointerClick className="size-4" aria-hidden="true" />
+              </span>
+              <div className="text-sm leading-relaxed">
+                <p className="font-medium">How to apply in After Effects</p>
+                <p className="mt-0.5 text-muted-foreground">
+                  Select the <span className="text-foreground">{result.property}</span> property, then{' '}
+                  <kbd className="rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                    Alt
+                  </kbd>{' '}
+                  +{' '}
+                  <span className="inline-flex items-center gap-1 text-foreground">
+                    Click the stopwatch <Timer className="size-3.5" aria-hidden="true" />
+                  </span>{' '}
+                  (Option + Click on Mac) and paste the code.
+                </p>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </section>
   )

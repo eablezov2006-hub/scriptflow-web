@@ -102,11 +102,11 @@ begin
 end;
 $$;
 
--- B) Atomic free generation consumption (checks daily cap + 5-generation limit)
+-- B) Atomic free generation consumption (temporarily raised from 5 to 1000)
 create or replace function public.sf_consume_guest_generation(
   p_fingerprint_hash text,
-  p_guest_limit integer default 5,
-  p_daily_cap integer default 300
+  p_guest_limit integer default 1000,
+  p_daily_cap integer default 10000
 )
 returns table (
   status text,

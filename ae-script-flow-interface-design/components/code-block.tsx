@@ -76,6 +76,11 @@ export function CodeBlock({
   const timeoutRef = useRef<ReturnType<typeof setTimeout>>(null)
   const lines = code.split('\n')
 
+  useEffect(() => {
+    setCopied(false)
+    setDownloaded(false)
+  }, [code])
+
   useEffect(() => () => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current)
   }, [])
