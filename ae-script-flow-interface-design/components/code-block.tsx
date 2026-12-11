@@ -62,11 +62,15 @@ function copyWithFallback(text: string) {
 
 export function CodeBlock({
   code,
+  filename = 'expression.js',
+  dimmed = false,
   className,
   disabled,
   onDownloadJsx,
 }: {
   code: string
+  filename?: string
+  dimmed?: boolean
   className?: string
   disabled?: boolean
   onDownloadJsx?: () => void
@@ -113,7 +117,7 @@ export function CodeBlock({
           <span className="size-2.5 rounded-full bg-foreground/15" />
           <span className="size-2.5 rounded-full bg-foreground/15" />
           <span className="size-2.5 rounded-full bg-foreground/15" />
-          <span className="ml-2 font-mono text-xs text-muted-foreground">expression.js</span>
+          <span className="ml-2 font-mono text-xs text-muted-foreground">{filename}</span>
         </div>
         <div className="flex items-center gap-2">
           {onDownloadJsx && (
@@ -147,7 +151,12 @@ export function CodeBlock({
           </Button>
         </div>
       </div>
-      <pre className="max-h-[420px] overflow-auto py-4 font-mono text-[13px] leading-6">
+      <pre
+        className={cn(
+          'max-h-[420px] overflow-auto py-4 font-mono text-[13px] leading-6 transition-opacity duration-300',
+          dimmed ? 'opacity-45' : 'opacity-100',
+        )}
+      >
         <code>
           {lines.map((line, i) => (
             <div key={i} className="flex px-4 hover:bg-foreground/[0.03]">
